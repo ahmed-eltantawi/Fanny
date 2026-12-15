@@ -1,6 +1,7 @@
 import 'package:dartz/dartz.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../../core/errors/failures.dart';
+import '../../../../shared/data/mock_data.dart';
 import '../../domain/entities/request_entity.dart';
 import '../../domain/repositories/requests_repository.dart';
 
@@ -9,6 +10,55 @@ abstract class RequestsRemoteDataSource {
   Future<List<RequestEntity>> getRequests(GetRequestsParams params);
   Future<RequestEntity> createRequest(CreateRequestParams params);
   Future<RequestEntity> updateRequestStatus(String id, RequestStatus status);
+}
+
+class RequestsMockDataSource implements RequestsRemoteDataSource {
+  @override
+  Future<List<RequestEntity>> getRequests(GetRequestsParams params) async {
+    await Future.delayed(const Duration(milliseconds: 250));
+    if (params.role == 'customer' && params.userId != null) {
+      return MockData.getRequestsForCustomer(params.userId!);
+    }
+    if (params.role == 'technician') {
+      return MockData.getAllPendingRequests();
+    }
+    return MockData.getAllRequests();
+  }
+
+  @override
+  Future<RequestEntity> createRequest(CreateRequestParams params) async {
+    await Future.delayed(const Duration(milliseconds: 300));
+    final request = RequestEntity(
+      id: 'req_${DateTime.now().millisecondsSinceEpoch}',
+      customerId: params.customerId,
+      customerName: params.customerName,
+      customerAvatar: params.customerAvatar,
+      title: params.title,
+      description: params.description,
+      category: params.category,
+      categoryNameAr: params.categoryNameAr,
+      categoryNameEn: params.categoryNameEn,
+      location: params.location,
+      status: RequestStatus.pending,
+      createdAt: DateTime.now(),
+      photoUrls: params.photoUrls,
+      budget: params.budget,
+      offersCount: 0,
+    );
+    MockData.requests.insert(0, request);
+    return request;
+  }
+
+  @override
+  Future<RequestEntity> updateRequestStatus(
+      String id, RequestStatus status) async {
+    await Future.delayed(const Duration(milliseconds: 200));
+    final idx = MockData.requests.indexWhere((r) => r.id == id);
+    if (idx == -1) throw Exception('Request not found');
+    final updated = MockData.requests[idx].copyWith(status: status);
+    MockData.requests[idx] = updated;
+    return updated;
+  }
 }
 
 class RequestsFirestoreDataSource implements RequestsRemoteDataSource {

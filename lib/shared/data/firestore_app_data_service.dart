@@ -2,11 +2,13 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../features/auth/domain/entities/user_entity.dart';
 import '../../features/requests/domain/entities/request_entity.dart';
+import 'mock_data.dart';
 
 class FirestoreAppDataService {
-  FirestoreAppDataService(this._firestore);
+  FirestoreAppDataService(this._firestore, {this.useMockData = true});
 
   final FirebaseFirestore _firestore;
+  final bool useMockData;
 
   CollectionReference<Map<String, dynamic>> get _customers =>
       _firestore.collection('customers');
@@ -321,6 +323,9 @@ class FirestoreAppDataService {
   }
 
   Future<List<UserEntity>> getTopTechnicians() async {
+    if (useMockData) {
+      return MockData.getAllTechnicians().take(5).toList();
+    }
     QuerySnapshot<Map<String, dynamic>> snap;
     try {
       snap =
@@ -348,6 +353,9 @@ class FirestoreAppDataService {
 
   Future<List<RequestEntity>> getCustomerRecentRequests(
       String customerId) async {
+    if (useMockData) {
+      return MockData.getRequestsForCustomer(customerId).take(5).toList();
+    }
     QuerySnapshot<Map<String, dynamic>> snap;
     try {
       snap = await _requests
@@ -367,6 +375,9 @@ class FirestoreAppDataService {
 
   Future<List<RequestEntity>> getTechnicianAssignedRequests(
       String technicianId) async {
+    if (useMockData) {
+      return MockData.getRequestsForTechnician(technicianId);
+    }
     QuerySnapshot<Map<String, dynamic>> snap;
     try {
       snap = await _requests
@@ -387,6 +398,20 @@ class FirestoreAppDataService {
 
   Future<({int users, int technicians, int requests, int revenue})>
       getAdminStats() async {
+    if (useMockData) {
+      final acceptedRevenue = MockData.offers
+          .where((o) => o.isAccepted)
+          .fold<double>(0, (sum, o) => sum + o.price);
+      final completedRevenue = MockData.requests
+          .where((r) => r.status == RequestStatus.completed)
+          .fold<double>(0, (sum, r) => sum + (r.budget ?? 0));
+      return (
+        users: MockData.users.length,
+        technicians: MockData.getAllTechnicians().length,
+        requests: MockData.requests.length,
+        revenue: (acceptedRevenue + completedRevenue).toInt(),
+      );
+    }
     final customersSnap = await _customers.get();
     final techniciansSnap = await _technicians.get();
     final requestsSnap = await _requests.get();

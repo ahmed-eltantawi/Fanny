@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_images.dart';
 import '../../../../core/localization/app_localizations.dart';
+import '../../../../core/localization/locale_cubit.dart';
 import '../../../../core/utils/adaptive_layout.dart';
 import '../../../../features/auth/domain/entities/user_entity.dart';
 import '../bloc/auth_cubit.dart';
@@ -62,6 +63,15 @@ class _LoginPageState extends State<LoginPage> {
     context.read<AuthCubit>().loginWithGoogle(_role);
   }
 
+  void _quickDemoLogin(UserRole role) {
+    final email = switch (role) {
+      UserRole.customer => 'ahmed@example.com',
+      UserRole.technician => 'mohamed@example.com',
+      UserRole.admin => 'admin@fanny.app',
+    };
+    context.read<AuthCubit>().loginWithEmail(email, 'demo1234', role);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -109,7 +119,34 @@ class _LoginPageState extends State<LoginPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 52),
+                const SizedBox(height: 16),
+
+                // ── Language toggle ──────────────────────────────
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: ActionChip(
+                    avatar: const Icon(Icons.language_rounded,
+                        size: 16, color: AppColors.primary),
+                    label: Text(
+                      Localizations.localeOf(context).languageCode == 'ar'
+                          ? 'English'
+                          : 'العربية',
+                      style: const TextStyle(
+                        fontFamily: 'Cairo',
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    backgroundColor: AppColors.primarySurface,
+                    side: BorderSide(
+                        color: AppColors.primary.withValues(alpha: 0.25)),
+                    onPressed: () =>
+                        context.read<LocaleCubit>().toggleLocale(),
+                  ),
+                ),
+
+                const SizedBox(height: 16),
 
                 // ── Logo ──────────────────────────────────────────
                 FadeInDown(
@@ -269,7 +306,90 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                 ),
 
-                const SizedBox(height: 28),
+                const SizedBox(height: 20),
+
+                // ── Quick Demo Access ─────────────────────────────
+                FadeInUp(
+                  delay: const Duration(milliseconds: 450),
+                  duration: const Duration(milliseconds: 500),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySurface.withValues(alpha: 0.65),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                          color: AppColors.primary.withValues(alpha: 0.25)),
+                    ),
+                    child: Column(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.bolt_rounded,
+                                color: AppColors.primaryDark, size: 18),
+                            const SizedBox(width: 6),
+                            Text(
+                              Localizations.localeOf(context).languageCode ==
+                                      'ar'
+                                  ? 'دخول سريع للتجربة (بدون تسجيل)'
+                                  : 'Instant Demo Access (No Sign-Up)',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primaryDark,
+                                fontFamily: 'Cairo',
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _DemoRoleButton(
+                                icon: Icons.person_rounded,
+                                label: Localizations.localeOf(context)
+                                            .languageCode ==
+                                        'ar'
+                                    ? 'عميل'
+                                    : 'Customer',
+                                onTap: () =>
+                                    _quickDemoLogin(UserRole.customer),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _DemoRoleButton(
+                                icon: Icons.handyman_rounded,
+                                label: Localizations.localeOf(context)
+                                            .languageCode ==
+                                        'ar'
+                                    ? 'فني'
+                                    : 'Tech',
+                                onTap: () =>
+                                    _quickDemoLogin(UserRole.technician),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _DemoRoleButton(
+                                icon: Icons.admin_panel_settings_rounded,
+                                label: Localizations.localeOf(context)
+                                            .languageCode ==
+                                        'ar'
+                                    ? 'مشرف'
+                                    : 'Admin',
+                                onTap: () => _quickDemoLogin(UserRole.admin),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 24),
 
                 // ── Divider ───────────────────────────────────────
                 FadeInUp(
@@ -808,6 +928,57 @@ class _TextFieldCard extends StatelessWidget {
           border: InputBorder.none,
           contentPadding:
               const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        ),
+      ),
+    );
+  }
+}
+
+
+class _DemoRoleButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _DemoRoleButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+                color: AppColors.primary.withValues(alpha: 0.25)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: AppColors.primary, size: 20),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                  fontFamily: 'Cairo',
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
         ),
       ),
     );

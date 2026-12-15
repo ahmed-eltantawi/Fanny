@@ -77,16 +77,32 @@ class AuthMockDataSource implements AuthRemoteDataSource {
   }
 
   UserModel _demoUser(String email, UserRole role) {
+    final existing = MockData.users.where((u) => u.role == role).firstOrNull;
+    if (existing != null) {
+      return UserModel(
+        id: existing.id,
+        name: existing.name,
+        email: existing.email,
+        phone: existing.phone,
+        role: existing.role,
+        avatarUrl: existing.avatarUrl,
+        specialty: existing.specialty,
+        rating: existing.rating,
+        completedJobs: existing.completedJobs,
+        bio: existing.bio,
+      );
+    }
     return UserModel(
       id: 'user_demo_${role.name}',
       name: _demoName(role),
       email: email,
       phone: '0100000000',
       role: role,
-      avatarUrl: 'https://ui-avatars.com/api/?name=${Uri.encodeComponent(_demoName(role))}&background=1A237E&color=fff&size=200',
+      avatarUrl:
+          'https://ui-avatars.com/api/?name=${Uri.encodeComponent(_demoName(role))}&background=1A9554&color=fff&size=200',
       specialty: role == UserRole.technician ? 'plumbing' : null,
-      rating: role == UserRole.technician ? 4.7 : null,
-      completedJobs: role == UserRole.technician ? 55 : null,
+      rating: role == UserRole.technician ? 4.8 : null,
+      completedJobs: role == UserRole.technician ? 142 : null,
     );
   }
 

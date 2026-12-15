@@ -14,9 +14,9 @@ import '../../../../features/home/domain/entities/service_category_entity.dart';
 import '../../../../features/requests/domain/entities/request_entity.dart';
 import '../../../../shared/data/firestore_app_data_service.dart';
 import '../../../../shared/data/mock_data.dart';
+import '../../../../shared/widgets/network_avatar.dart';
 import '../../../../shared/widgets/shimmer_loading.dart';
 import '../../../../shared/widgets/status_badge.dart';
-import '../../../../shared/widgets/network_avatar.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -27,13 +27,22 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   bool _loading = true;
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = '';
+  String? _selectedCategoryId;
 
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(milliseconds: 800), () {
+    Future.delayed(const Duration(milliseconds: 500), () {
       if (mounted) setState(() => _loading = false);
     });
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   @override
@@ -51,13 +60,24 @@ class _HomePageState extends State<HomePage> {
             child: AdaptiveBody(
               child: _loading
                   ? const _HomeShimmer()
-                  : _HomeContent(user: user, l: l),
+                  : _HomeContent(
+                      user: user,
+                      l: l,
+                      searchQuery: _searchQuery,
+                      selectedCategoryId: _selectedCategoryId,
+                      onCategoryTap: (catId) {
+                        setState(() {
+                          _selectedCategoryId =
+                              _selectedCategoryId == catId ? null : catId;
+                        });
+                      },
+                    ),
             ),
           ),
         ],
       ),
       floatingActionButton: FadeInUp(
-        duration: const Duration(milliseconds: 600),
+        duration: const Duration(milliseconds: 500),
         child: FloatingActionButton.extended(
           onPressed: () => context.push('/create-request'),
           icon: const Icon(Icons.add_rounded),
@@ -75,7 +95,7 @@ class _HomePageState extends State<HomePage> {
   Widget _buildAppBar(
       BuildContext context, AppLocalizations l, UserEntity? user) {
     return SliverAppBar(
-      expandedHeight: 180,
+      expandedHeight: 190,
       floating: false,
       pinned: true,
       elevation: 0,
@@ -102,7 +122,7 @@ class _HomePageState extends State<HomePage> {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   FadeInDown(
-                    duration: const Duration(milliseconds: 600),
+                    duration: const Duration(milliseconds: 500),
                     child: Row(
                       children: [
                         Expanded(
@@ -141,28 +161,49 @@ class _HomePageState extends State<HomePage> {
                   ),
                   const SizedBox(height: AppSizes.sm),
                   FadeInUp(
-                    duration: const Duration(milliseconds: 600),
-                    delay: const Duration(milliseconds: 200),
+                    duration: const Duration(milliseconds: 500),
+                    delay: const Duration(milliseconds: 120),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: AppSizes.md, vertical: AppSizes.sm),
+                      height: 46,
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.15),
+                        color: Colors.white.withValues(alpha: 0.18),
                         borderRadius: BorderRadius.circular(AppSizes.radiusMD),
                         border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.3)),
+                            color: Colors.white.withValues(alpha: 0.35)),
                       ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.search_rounded,
+                      child: TextField(
+                        controller: _searchCtrl,
+                        onChanged: (v) => setState(() => _searchQuery = v.trim()),
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14,
+                            fontFamily: 'Cairo'),
+                        cursorColor: Colors.white,
+                        decoration: InputDecoration(
+                          filled: false,
+                          hintText: l.searchHint,
+                          hintStyle: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 13,
+                              fontFamily: 'Cairo'),
+                          prefixIcon: const Icon(Icons.search_rounded,
                               color: Colors.white70, size: 20),
-                          const SizedBox(width: AppSizes.sm),
-                          Text(l.searchHint,
-                              style: const TextStyle(
-                                  color: Colors.white60,
-                                  fontSize: 14,
-                                  fontFamily: 'Cairo')),
-                        ],
+                          suffixIcon: _searchQuery.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(Icons.close_rounded,
+                                      color: Colors.white70, size: 18),
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                )
+                              : null,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          contentPadding:
+                              const EdgeInsets.symmetric(vertical: 12),
+                        ),
                       ),
                     ),
                   ),
@@ -180,18 +221,52 @@ class _HomePageState extends State<HomePage> {
 class _HomeContent extends StatelessWidget {
   final UserEntity? user;
   final AppLocalizations l;
-  const _HomeContent({this.user, required this.l});
+  final String searchQuery;
+  final String? selectedCategoryId;
+  final ValueChanged<String> onCategoryTap;
+
+  const _HomeContent({
+    this.user,
+    required this.l,
+    required this.searchQuery,
+    required this.selectedCategoryId,
+    required this.onCategoryTap,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final isAr = Directionality.of(context) == TextDirection.rtl;
+
     return FutureBuilder<(List<RequestEntity>, List<UserEntity>)>(
       future: _loadData(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const _HomeShimmer();
         }
-        final requests = snapshot.data?.$1 ?? const <RequestEntity>[];
-        final technicians = snapshot.data?.$2 ?? const <UserEntity>[];
+        final allRequests = snapshot.data?.$1 ?? const <RequestEntity>[];
+        final allTechs = snapshot.data?.$2 ?? const <UserEntity>[];
+
+        final q = searchQuery.toLowerCase();
+        final requests = allRequests.where((r) {
+          final matchesCat =
+              selectedCategoryId == null || r.category == selectedCategoryId;
+          final matchesQuery = q.isEmpty ||
+              r.title.toLowerCase().contains(q) ||
+              r.location.toLowerCase().contains(q) ||
+              r.categoryNameAr.toLowerCase().contains(q) ||
+              r.categoryNameEn.toLowerCase().contains(q);
+          return matchesCat && matchesQuery;
+        }).toList();
+
+        final technicians = allTechs.where((t) {
+          final matchesCat = selectedCategoryId == null ||
+              t.specialty == selectedCategoryId;
+          final matchesQuery = q.isEmpty ||
+              t.name.toLowerCase().contains(q) ||
+              (t.specialty ?? '').toLowerCase().contains(q);
+          return matchesCat && matchesQuery;
+        }).toList();
+
         return LayoutBuilder(
           builder: (context, constraints) {
             final isDesktop = constraints.maxWidth >= 1024;
@@ -201,7 +276,12 @@ class _HomeContent extends StatelessWidget {
                 children: [
                   const SizedBox(height: AppSizes.md),
                   FadeInDown(
-                    duration: const Duration(milliseconds: 600),
+                    duration: const Duration(milliseconds: 500),
+                    child: const _PromoBannerCarousel(),
+                  ),
+                  const SizedBox(height: AppSizes.md),
+                  FadeInDown(
+                    duration: const Duration(milliseconds: 550),
                     child: Padding(
                       padding:
                           const EdgeInsets.symmetric(horizontal: AppSizes.md),
@@ -210,25 +290,41 @@ class _HomeContent extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSizes.md),
                   _SectionHeader(
-                      title: l.categories, actionLabel: l.seeAll, onTap: () {}),
+                    title: l.categories,
+                    actionLabel: selectedCategoryId != null
+                        ? (isAr ? 'إظهار الكل' : 'Reset')
+                        : l.seeAll,
+                    onTap: selectedCategoryId != null
+                        ? () => onCategoryTap(selectedCategoryId!)
+                        : () => _showAllCategoriesSheet(context, isAr),
+                  ),
                   const SizedBox(height: AppSizes.sm),
-                  _CategoryGrid(categories: MockData.categories),
+                  _CategoryGrid(
+                    categories: MockData.categories,
+                    selectedId: selectedCategoryId,
+                    onTap: onCategoryTap,
+                  ),
                   const SizedBox(height: AppSizes.md),
                   FadeInUp(
-                    duration: const Duration(milliseconds: 600),
-                    delay: const Duration(milliseconds: 100),
+                    duration: const Duration(milliseconds: 550),
+                    delay: const Duration(milliseconds: 80),
                     child: Padding(
                       padding:
                           const EdgeInsets.symmetric(horizontal: AppSizes.md),
-                      child:
-                          _TopTechniciansCard(technicians: technicians, l: l),
+                      child: _TopTechniciansCard(
+                        technicians: technicians.isEmpty && q.isEmpty
+                            ? allTechs
+                            : technicians,
+                        l: l,
+                      ),
                     ),
                   ),
                   const SizedBox(height: AppSizes.md),
                   _SectionHeader(
-                      title: l.recentRequests,
-                      actionLabel: l.seeAll,
-                      onTap: () {}),
+                    title: l.recentRequests,
+                    actionLabel: l.seeAll,
+                    onTap: () => context.push('/create-request'),
+                  ),
                   const SizedBox(height: AppSizes.sm),
                   if (requests.isEmpty)
                     _EmptyRequests(l: l)
@@ -236,8 +332,8 @@ class _HomeContent extends StatelessWidget {
                     ...List.generate(
                       requests.length,
                       (i) => FadeInUp(
-                        delay: Duration(milliseconds: 100 * i),
-                        duration: const Duration(milliseconds: 500),
+                        delay: Duration(milliseconds: 70 * i),
+                        duration: const Duration(milliseconds: 450),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                               horizontal: AppSizes.md, vertical: AppSizes.xs),
@@ -261,16 +357,30 @@ class _HomeContent extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         FadeInDown(
-                          duration: const Duration(milliseconds: 600),
+                          duration: const Duration(milliseconds: 500),
+                          child: const _PromoBannerCarousel(horizontalPadding: 0),
+                        ),
+                        const SizedBox(height: AppSizes.md),
+                        FadeInDown(
+                          duration: const Duration(milliseconds: 550),
                           child: _WalletSummaryCard(l: l),
                         ),
                         const SizedBox(height: AppSizes.md),
                         _SectionHeader(
-                            title: l.categories,
-                            actionLabel: l.seeAll,
-                            onTap: () {}),
+                          title: l.categories,
+                          actionLabel: selectedCategoryId != null
+                              ? (isAr ? 'إظهار الكل' : 'Reset')
+                              : l.seeAll,
+                          onTap: selectedCategoryId != null
+                              ? () => onCategoryTap(selectedCategoryId!)
+                              : () => _showAllCategoriesSheet(context, isAr),
+                        ),
                         const SizedBox(height: AppSizes.sm),
-                        _CategoryGrid(categories: MockData.categories),
+                        _CategoryGrid(
+                          categories: MockData.categories,
+                          selectedId: selectedCategoryId,
+                          onTap: onCategoryTap,
+                        ),
                       ],
                     ),
                   ),
@@ -281,16 +391,21 @@ class _HomeContent extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         FadeInUp(
-                          duration: const Duration(milliseconds: 600),
-                          delay: const Duration(milliseconds: 100),
+                          duration: const Duration(milliseconds: 550),
+                          delay: const Duration(milliseconds: 80),
                           child: _TopTechniciansCard(
-                              technicians: technicians, l: l),
+                            technicians: technicians.isEmpty && q.isEmpty
+                                ? allTechs
+                                : technicians,
+                            l: l,
+                          ),
                         ),
                         const SizedBox(height: AppSizes.md),
                         _SectionHeader(
-                            title: l.recentRequests,
-                            actionLabel: l.seeAll,
-                            onTap: () {}),
+                          title: l.recentRequests,
+                          actionLabel: l.seeAll,
+                          onTap: () => context.push('/create-request'),
+                        ),
                         const SizedBox(height: AppSizes.sm),
                         if (requests.isEmpty)
                           _EmptyRequests(l: l)
@@ -298,8 +413,8 @@ class _HomeContent extends StatelessWidget {
                           ...List.generate(
                             requests.length,
                             (i) => FadeInUp(
-                              delay: Duration(milliseconds: 100 * i),
-                              duration: const Duration(milliseconds: 500),
+                              delay: Duration(milliseconds: 70 * i),
+                              duration: const Duration(milliseconds: 450),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
                                     vertical: AppSizes.xs),
@@ -322,10 +437,217 @@ class _HomeContent extends StatelessWidget {
   Future<(List<RequestEntity>, List<UserEntity>)> _loadData() async {
     final service = sl<FirestoreAppDataService>();
     final recent = user == null
-        ? const <RequestEntity>[]
+        ? MockData.getAllRequests().take(5).toList()
         : await service.getCustomerRecentRequests(user!.id);
     final topTechs = await service.getTopTechnicians();
     return (recent, topTechs);
+  }
+
+  void _showAllCategoriesSheet(BuildContext context, bool isAr) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.divider,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              isAr ? 'جميع التخصصات المتاحة' : 'All Service Categories',
+              style: Theme.of(context)
+                  .textTheme
+                  .titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 12,
+              runSpacing: 14,
+              children: MockData.categories
+                  .map((cat) => _CategoryChip(
+                        category: cat,
+                        color: Color(cat.colorValue),
+                        isSelected: selectedCategoryId == cat.id,
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          onCategoryTap(cat.id);
+                        },
+                      ))
+                  .toList(),
+            ),
+            const SizedBox(height: 20),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// Promo Banner Carousel
+// ══════════════════════════════════════════════════════════════════════════════
+class _PromoBannerCarousel extends StatefulWidget {
+  final double horizontalPadding;
+  const _PromoBannerCarousel({this.horizontalPadding = AppSizes.md});
+
+  @override
+  State<_PromoBannerCarousel> createState() => _PromoBannerCarouselState();
+}
+
+class _PromoBannerCarouselState extends State<_PromoBannerCarousel> {
+  final PageController _pageCtrl = PageController();
+  int _currentPage = 0;
+
+  @override
+  void dispose() {
+    _pageCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isAr = Directionality.of(context) == TextDirection.rtl;
+    final banners = MockData.promoBanners;
+
+    return Column(
+      children: [
+        SizedBox(
+          height: 142,
+          child: PageView.builder(
+            controller: _pageCtrl,
+            itemCount: banners.length,
+            onPageChanged: (i) => setState(() => _currentPage = i),
+            itemBuilder: (context, i) {
+              final b = banners[i];
+              return Padding(
+                padding: EdgeInsets.symmetric(horizontal: widget.horizontalPadding),
+                child: GestureDetector(
+                  onTap: () => context.push('/create-request'),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Color(b.startColor), Color(b.endColor)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Color(b.endColor).withValues(alpha: 0.25),
+                          blurRadius: 14,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    padding: const EdgeInsets.all(18),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.22),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  isAr ? b.badgeAr : b.badgeEn,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    fontFamily: 'Cairo',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                isAr ? b.titleAr : b.titleEn,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  fontFamily: 'Cairo',
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                isAr ? b.subtitleAr : b.subtitleEn,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.85),
+                                  fontSize: 12,
+                                  fontFamily: 'Cairo',
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.2),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.arrow_forward_rounded,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List.generate(
+            banners.length,
+            (i) => AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              width: _currentPage == i ? 20 : 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: _currentPage == i
+                    ? AppColors.primary
+                    : AppColors.primary.withValues(alpha: 0.25),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -357,14 +679,21 @@ class _SectionHeader extends StatelessWidget {
 
 class _CategoryGrid extends StatelessWidget {
   final List<ServiceCategoryEntity> categories;
-  const _CategoryGrid({required this.categories});
+  final String? selectedId;
+  final ValueChanged<String> onTap;
+
+  const _CategoryGrid({
+    required this.categories,
+    required this.selectedId,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final isDesktop = AdaptiveLayout.isDesktop(context);
     if (!isDesktop) {
       return SizedBox(
-        height: 110,
+        height: 112,
         child: ListView.builder(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: AppSizes.md),
@@ -373,11 +702,16 @@ class _CategoryGrid extends StatelessWidget {
             final cat = categories[i];
             final color = Color(cat.colorValue);
             return FadeInLeft(
-              delay: Duration(milliseconds: 60 * i),
-              duration: const Duration(milliseconds: 400),
+              delay: Duration(milliseconds: 45 * i),
+              duration: const Duration(milliseconds: 380),
               child: Padding(
                 padding: const EdgeInsets.only(right: AppSizes.sm),
-                child: _CategoryChip(category: cat, color: color),
+                child: _CategoryChip(
+                  category: cat,
+                  color: color,
+                  isSelected: selectedId == cat.id,
+                  onTap: () => onTap(cat.id),
+                ),
               ),
             );
           },
@@ -394,9 +728,14 @@ class _CategoryGrid extends StatelessWidget {
           final cat = entry.value;
           final color = Color(cat.colorValue);
           return FadeInLeft(
-            delay: Duration(milliseconds: 60 * i),
-            duration: const Duration(milliseconds: 400),
-            child: _CategoryChip(category: cat, color: color),
+            delay: Duration(milliseconds: 45 * i),
+            duration: const Duration(milliseconds: 380),
+            child: _CategoryChip(
+              category: cat,
+              color: color,
+              isSelected: selectedId == cat.id,
+              onTap: () => onTap(cat.id),
+            ),
           );
         }),
       ],
@@ -407,7 +746,15 @@ class _CategoryGrid extends StatelessWidget {
 class _CategoryChip extends StatefulWidget {
   final ServiceCategoryEntity category;
   final Color color;
-  const _CategoryChip({required this.category, required this.color});
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _CategoryChip({
+    required this.category,
+    required this.color,
+    required this.isSelected,
+    required this.onTap,
+  });
 
   @override
   State<_CategoryChip> createState() => _CategoryChipState();
@@ -417,23 +764,26 @@ class _CategoryChipState extends State<_CategoryChip> {
   bool _pressed = false;
 
   static const _iconMap = <String, IconData>{
-    'plumbing': Icons.plumbing,
-    'electrical_services': Icons.electrical_services,
-    'carpenter': Icons.carpenter,
-    'format_paint': Icons.format_paint,
-    'ac_unit': Icons.ac_unit,
-    'cleaning_services': Icons.cleaning_services,
-    'build': Icons.build,
-    'home_repair_service': Icons.home_repair_service,
+    'plumbing': Icons.plumbing_rounded,
+    'electrical_services': Icons.electrical_services_rounded,
+    'carpenter': Icons.carpenter_rounded,
+    'format_paint': Icons.format_paint_rounded,
+    'ac_unit': Icons.ac_unit_rounded,
+    'cleaning_services': Icons.cleaning_services_rounded,
+    'kitchen': Icons.kitchen_rounded,
+    'build': Icons.build_rounded,
+    'window': Icons.window_rounded,
+    'home_repair_service': Icons.home_repair_service_rounded,
   };
 
   @override
   Widget build(BuildContext context) {
     final isAr = Directionality.of(context) == TextDirection.rtl;
     final name = isAr ? widget.category.nameAr : widget.category.nameEn;
-    final icon = _iconMap[widget.category.iconName] ?? Icons.build;
+    final icon = _iconMap[widget.category.iconName] ?? Icons.build_rounded;
 
     return GestureDetector(
+      onTap: widget.onTap,
       onTapDown: (_) => setState(() => _pressed = true),
       onTapUp: (_) => setState(() => _pressed = false),
       onTapCancel: () => setState(() => _pressed = false),
@@ -443,26 +793,40 @@ class _CategoryChipState extends State<_CategoryChip> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
               width: 64,
               height: 64,
               decoration: BoxDecoration(
-                color: widget.color.withValues(alpha: 0.12),
+                color: widget.isSelected
+                    ? widget.color
+                    : widget.color.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(AppSizes.radiusMD),
-                border: Border.all(color: widget.color.withValues(alpha: 0.2)),
+                border: Border.all(
+                  color: widget.isSelected
+                      ? widget.color
+                      : widget.color.withValues(alpha: 0.25),
+                  width: widget.isSelected ? 2 : 1,
+                ),
               ),
-              child: Icon(icon, color: widget.color, size: 30),
+              child: Icon(
+                icon,
+                color: widget.isSelected ? Colors.white : widget.color,
+                size: 28,
+              ),
             ),
             const SizedBox(height: 6),
             SizedBox(
-              width: 64,
+              width: 68,
               child: Text(
                 name,
                 style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
-                    fontFamily: 'Cairo'),
+                  fontSize: 11,
+                  fontWeight:
+                      widget.isSelected ? FontWeight.w800 : FontWeight.w600,
+                  color: widget.isSelected ? widget.color : AppColors.textPrimary,
+                  fontFamily: 'Cairo',
+                ),
                 textAlign: TextAlign.center,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -483,68 +847,125 @@ class _HomeRequestCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final isAr = Directionality.of(context) == TextDirection.rtl;
+    final catColor = Color(MockData.categories
+        .firstWhere((c) => c.id == request.category,
+            orElse: () => MockData.categories.first)
+        .colorValue);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppSizes.radiusLG),
-        border: Border.all(color: AppColors.cardBorder),
-        boxShadow: [
-          BoxShadow(
-              color: AppColors.shadow,
-              blurRadius: 8,
-              offset: const Offset(0, 2))
-        ],
-      ),
-      padding: const EdgeInsets.all(AppSizes.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: Color(MockData.categories
-                          .firstWhere((c) => c.id == request.category,
-                              orElse: () => MockData.categories.first)
-                          .colorValue)
-                      .withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(AppSizes.radiusSM),
+    return InkWell(
+      onTap: () => context.push('/offers', extra: request),
+      borderRadius: BorderRadius.circular(AppSizes.radiusLG),
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(AppSizes.radiusLG),
+          border: Border.all(color: AppColors.cardBorder),
+          boxShadow: [
+            BoxShadow(
+                color: AppColors.shadow,
+                blurRadius: 10,
+                offset: const Offset(0, 3))
+          ],
+        ),
+        padding: const EdgeInsets.all(AppSizes.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: catColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(AppSizes.radiusSM),
+                  ),
+                  child: Icon(Icons.build_circle_outlined,
+                      color: catColor, size: 22),
                 ),
-                child: const Icon(Icons.build_circle_outlined,
-                    color: AppColors.primary, size: 22),
-              ),
-              const SizedBox(width: AppSizes.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                const SizedBox(width: AppSizes.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(request.title,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
+                      Row(
+                        children: [
+                          Text(
+                            isAr
+                                ? request.categoryNameAr
+                                : request.categoryNameEn,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(width: 8),
+                          const Icon(Icons.location_on_outlined,
+                              size: 13, color: AppColors.textHint),
+                          const SizedBox(width: 2),
+                          Expanded(
+                            child: Text(
+                              request.location,
+                              style: Theme.of(context).textTheme.bodySmall,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                StatusBadge(status: request.status, small: true),
+              ],
+            ),
+            const SizedBox(height: AppSizes.sm),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                if (request.budget != null)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySurface,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      '${request.budget!.toInt()} ${l.egp}',
+                      style: const TextStyle(
+                        color: AppColors.primaryDark,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        fontFamily: 'Cairo',
+                      ),
+                    ),
+                  ),
+                Row(
                   children: [
-                    Text(request.title,
-                        style: Theme.of(context).textTheme.titleSmall,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis),
-                    Text(isAr ? request.categoryNameAr : request.categoryNameEn,
-                        style: Theme.of(context).textTheme.bodySmall),
+                    if (request.offersCount > 0)
+                      Text(
+                        '${request.offersCount} ${l.offersCount}',
+                        style: const TextStyle(
+                          color: AppColors.primary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          fontFamily: 'Cairo',
+                        ),
+                      ),
+                    const SizedBox(width: 4),
+                    const Icon(Icons.arrow_forward_ios_rounded,
+                        size: 12, color: AppColors.textHint),
                   ],
                 ),
-              ),
-              StatusBadge(status: request.status, small: true),
-            ],
-          ),
-          if (request.offersCount > 0) ...[
-            const SizedBox(height: AppSizes.xs),
-            Text(
-              '${request.offersCount} ${l.offersCount}',
-              style: TextStyle(
-                  color: AppColors.primary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  fontFamily: 'Cairo'),
+              ],
             ),
           ],
-        ],
+        ),
       ),
     );
   }
@@ -557,21 +978,24 @@ class _EmptyRequests extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return FadeIn(
-      duration: const Duration(milliseconds: 600),
+      duration: const Duration(milliseconds: 500),
       child: Padding(
         padding: const EdgeInsets.symmetric(
             horizontal: AppSizes.lg, vertical: AppSizes.xl),
-        child: Column(
-          children: [
-            const Icon(Icons.inbox_rounded, size: 72, color: AppColors.divider),
-            const SizedBox(height: AppSizes.md),
-            Text(l.noRequestsYet,
-                style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(height: AppSizes.xs),
-            Text(l.createFirstRequest,
-                style: Theme.of(context).textTheme.bodyMedium,
-                textAlign: TextAlign.center),
-          ],
+        child: Center(
+          child: Column(
+            children: [
+              const Icon(Icons.inbox_rounded,
+                  size: 64, color: AppColors.divider),
+              const SizedBox(height: AppSizes.md),
+              Text(l.noRequestsYet,
+                  style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: AppSizes.xs),
+              Text(l.createFirstRequest,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                  textAlign: TextAlign.center),
+            ],
+          ),
         ),
       ),
     );
@@ -598,7 +1022,7 @@ class _HomeShimmer extends StatelessWidget {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// Wallet Summary Card (dark gradient card – image 1)
+// Wallet Summary Card
 // ══════════════════════════════════════════════════════════════════════════════
 class _WalletSummaryCard extends StatelessWidget {
   final AppLocalizations l;
@@ -606,6 +1030,7 @@ class _WalletSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isAr = Directionality.of(context) == TextDirection.rtl;
     return Container(
       decoration: BoxDecoration(
         gradient: const LinearGradient(
@@ -616,8 +1041,8 @@ class _WalletSummaryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.4),
-            blurRadius: 20,
+            color: const Color(0xFF0F172A).withValues(alpha: 0.35),
+            blurRadius: 18,
             offset: const Offset(0, 8),
           ),
         ],
@@ -626,108 +1051,126 @@ class _WalletSummaryCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Header row ──
           Row(
             children: [
               const Icon(Icons.account_balance_wallet_outlined,
                   color: Colors.white54, size: 18),
               const SizedBox(width: 6),
-              const Text(
-                'إجمالي المحفظة',
-                style: TextStyle(
-                  color: Colors.white54,
+              Text(
+                isAr ? 'رصيد محفظة فاني' : 'Fanny Wallet Balance',
+                style: const TextStyle(
+                  color: Colors.white70,
                   fontSize: 13,
                   fontFamily: 'Cairo',
                   fontWeight: FontWeight.w500,
                 ),
               ),
+              const Spacer(),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  isAr ? '+150 ج.م كاش باك' : '+150 EGP Cashback',
+                  style: const TextStyle(
+                    color: AppColors.primaryLight,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    fontFamily: 'Cairo',
+                  ),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 10),
-          // ── Amount ──
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               const Text(
-                '٤,٨٥٠',
+                '4,850',
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: 38,
+                  fontSize: 36,
                   fontWeight: FontWeight.w800,
                   fontFamily: 'Cairo',
                   letterSpacing: -0.5,
                 ),
               ),
               const SizedBox(width: 6),
-              const Padding(
-                padding: EdgeInsets.only(bottom: 6),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
                 child: Text(
-                  'ج.م',
-                  style: TextStyle(
+                  l.egp,
+                  style: const TextStyle(
                     color: Colors.white60,
-                    fontSize: 16,
+                    fontSize: 15,
                     fontFamily: 'Cairo',
-                    fontWeight: FontWeight.w500,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 20),
-          // ── Action buttons ──
+          const SizedBox(height: 18),
           Row(
             children: [
-              // Withdraw button (green)
               Expanded(
-                child: GestureDetector(
-                  onTap: () {},
-                  child: Container(
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: AppColors.primary,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.upload_rounded,
-                            color: Colors.white, size: 18),
-                        SizedBox(width: 6),
-                        Text(
-                          'سحب الأرباح',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            fontFamily: 'Cairo',
+                child: Material(
+                  color: AppColors.primary,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _showWalletSheet(context, isAr),
+                    child: SizedBox(
+                      height: 44,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.add_card_rounded,
+                              color: Colors.white, size: 18),
+                          const SizedBox(width: 6),
+                          Text(
+                            isAr ? 'شحن / سحب' : 'Top-up / Withdraw',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              fontFamily: 'Cairo',
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
               const SizedBox(width: 10),
-              // Details button (dark)
               Expanded(
-                child: GestureDetector(
-                  onTap: () {},
-                  child: Container(
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.15)),
-                    ),
-                    child: const Center(
-                      child: Text(
-                        'التفاصيل',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          fontFamily: 'Cairo',
+                child: Material(
+                  color: Colors.white.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _showWalletSheet(context, isAr),
+                    child: Container(
+                      height: 44,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.15)),
+                      ),
+                      child: Center(
+                        child: Text(
+                          isAr ? 'سجل المعاملات' : 'Transactions',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            fontFamily: 'Cairo',
+                          ),
                         ),
                       ),
                     ),
@@ -740,10 +1183,80 @@ class _WalletSummaryCard extends StatelessWidget {
       ),
     );
   }
+
+  void _showWalletSheet(BuildContext context, bool isAr) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.divider,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              isAr ? 'سجل معاملات المحفظة' : 'Wallet Transactions',
+              style: Theme.of(context)
+                  .textTheme
+                  .titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 12),
+            ...MockData.walletTransactions.map(
+              (tx) => ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: CircleAvatar(
+                  backgroundColor: tx.isCredit
+                      ? AppColors.successSurface
+                      : AppColors.errorSurface,
+                  child: Icon(
+                    tx.isCredit
+                        ? Icons.arrow_downward_rounded
+                        : Icons.arrow_upward_rounded,
+                    color: tx.isCredit ? AppColors.success : AppColors.error,
+                    size: 18,
+                  ),
+                ),
+                title: Text(
+                  isAr ? tx.titleAr : tx.titleEn,
+                  style: const TextStyle(
+                      fontFamily: 'Cairo',
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13),
+                ),
+                trailing: Text(
+                  '${tx.isCredit ? '+' : '-'}${tx.amount.toInt()} ${l.egp}',
+                  style: TextStyle(
+                    fontFamily: 'Cairo',
+                    fontWeight: FontWeight.w800,
+                    color: tx.isCredit ? AppColors.success : AppColors.error,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
-// Top Technicians Card (dark list card – image 2)
+// Top Technicians Card
 // ══════════════════════════════════════════════════════════════════════════════
 class _TopTechniciansCard extends StatelessWidget {
   final List<UserEntity> technicians;
@@ -752,6 +1265,7 @@ class _TopTechniciansCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isAr = Directionality.of(context) == TextDirection.rtl;
     return Container(
       decoration: BoxDecoration(
         gradient: const LinearGradient(
@@ -763,7 +1277,7 @@ class _TopTechniciansCard extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             color: const Color(0xFF0F172A).withValues(alpha: 0.35),
-            blurRadius: 20,
+            blurRadius: 18,
             offset: const Offset(0, 8),
           ),
         ],
@@ -772,13 +1286,12 @@ class _TopTechniciansCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Header ──
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'أشطر الصنايعية',
-                style: TextStyle(
+              Text(
+                isAr ? 'أشطر الصنايعية المعتمدين' : 'Top Verified Technicians',
+                style: const TextStyle(
                   color: Colors.white,
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -790,40 +1303,55 @@ class _TopTechniciansCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          // ── Technician rows ──
-          ...List.generate(technicians.length, (i) {
-            final tech = technicians[i];
-            final rank = i + 1;
-            return FadeInRight(
-              delay: Duration(milliseconds: 80 * i),
-              duration: const Duration(milliseconds: 450),
-              child: _TechnicianRow(
-                tech: tech,
-                rank: rank,
-              ),
-            );
-          }),
-          const SizedBox(height: 14),
-          // ── View All button ──
-          GestureDetector(
-            onTap: () {},
-            child: Container(
-              width: double.infinity,
-              height: 44,
-              decoration: BoxDecoration(
-                color: const Color(0xFFE8F8EF).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                    color: AppColors.primary.withValues(alpha: 0.35)),
-              ),
-              child: const Center(
+          if (technicians.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Center(
                 child: Text(
-                  'عرض كل الفنيين',
-                  style: TextStyle(
-                    color: Color(0xFFB2F5D8),
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    fontFamily: 'Cairo',
+                  isAr ? 'لا يوجد فنيون مطابقون' : 'No matching technicians',
+                  style: const TextStyle(color: Colors.white54, fontFamily: 'Cairo'),
+                ),
+              ),
+            )
+          else
+            ...List.generate(technicians.length, (i) {
+              final tech = technicians[i];
+              return FadeInRight(
+                delay: Duration(milliseconds: 60 * i),
+                duration: const Duration(milliseconds: 400),
+                child: _TechnicianRow(
+                  tech: tech,
+                  rank: i + 1,
+                  onTap: () => _showTechnicianDetails(context, tech, isAr),
+                ),
+              );
+            }),
+          const SizedBox(height: 10),
+          Material(
+            color: const Color(0xFFE8F8EF).withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => _showAllTechniciansSheet(context, isAr),
+              child: Container(
+                width: double.infinity,
+                height: 44,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                      color: AppColors.primary.withValues(alpha: 0.35)),
+                ),
+                child: Center(
+                  child: Text(
+                    isAr
+                        ? 'عرض كل الفنيين (${MockData.getAllTechnicians().length})'
+                        : 'View All Technicians (${MockData.getAllTechnicians().length})',
+                    style: const TextStyle(
+                      color: Color(0xFFB2F5D8),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      fontFamily: 'Cairo',
+                    ),
                   ),
                 ),
               ),
@@ -833,12 +1361,191 @@ class _TopTechniciansCard extends StatelessWidget {
       ),
     );
   }
+
+  void _showTechnicianDetails(
+      BuildContext context, UserEntity tech, bool isAr) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                NetworkAvatar(radius: 32, imageUrl: tech.avatarUrl),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        tech.name,
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          const Icon(Icons.star_rounded,
+                              color: AppColors.accent, size: 18),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${tech.rating?.toStringAsFixed(1) ?? '4.8'} • ${tech.completedJobs ?? 0} ${isAr ? 'مهمة مكتملة' : 'jobs'}',
+                            style: const TextStyle(
+                                fontFamily: 'Cairo',
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (tech.bio != null && tech.bio!.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(
+                tech.bio!,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppColors.textPrimary,
+                      height: 1.5,
+                    ),
+              ),
+            ],
+            const SizedBox(height: 18),
+            ElevatedButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                context.push('/create-request');
+              },
+              icon: const Icon(Icons.add_task_rounded),
+              label: Text(isAr ? 'اطلب خدمة الآن' : 'Request Service Now'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showAllTechniciansSheet(BuildContext context, bool isAr) {
+    final allTechs = MockData.getAllTechnicians();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        maxChildSize: 0.92,
+        builder: (_, scrollCtrl) => Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.divider,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                isAr ? 'كل الفنيين المعتمدين' : 'All Verified Technicians',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleLarge
+                    ?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: ListView.separated(
+                  controller: scrollCtrl,
+                  itemCount: allTechs.length,
+                  separatorBuilder: (_, __) => const Divider(height: 16),
+                  itemBuilder: (_, i) {
+                    final tech = allTechs[i];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading:
+                          NetworkAvatar(radius: 26, imageUrl: tech.avatarUrl),
+                      title: Text(tech.name,
+                          style: const TextStyle(
+                              fontFamily: 'Cairo',
+                              fontWeight: FontWeight.w700)),
+                      subtitle: Text(
+                        tech.bio ?? '',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontFamily: 'Cairo', fontSize: 12),
+                      ),
+                      trailing: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.star_rounded,
+                                  color: AppColors.accent, size: 16),
+                              const SizedBox(width: 2),
+                              Text(
+                                tech.rating?.toStringAsFixed(1) ?? '4.8',
+                                style: const TextStyle(
+                                    fontFamily: 'Cairo',
+                                    fontWeight: FontWeight.w700),
+                              ),
+                            ],
+                          ),
+                          Text(
+                            '${tech.completedJobs ?? 0} ${isAr ? 'عمل' : 'jobs'}',
+                            style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textHint,
+                                fontFamily: 'Cairo'),
+                          ),
+                        ],
+                      ),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _showTechnicianDetails(context, tech, isAr);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _TechnicianRow extends StatelessWidget {
   final UserEntity tech;
   final int rank;
-  const _TechnicianRow({required this.tech, required this.rank});
+  final VoidCallback onTap;
+
+  const _TechnicianRow({
+    required this.tech,
+    required this.rank,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -846,81 +1553,93 @@ class _TechnicianRow extends StatelessWidget {
     final specialty = tech.specialty ?? '';
     final specLabel = _specialtyLabel(specialty, isAr);
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Row(
-        children: [
-          // Avatar
-          NetworkAvatar(
-            radius: 26,
-            imageUrl: tech.avatarUrl,
-            backgroundColor: AppColors.primaryDark.withValues(alpha: 0.3),
-            iconColor: Colors.white54,
-          ),
-          const SizedBox(width: 12),
-          // Info
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tech.name,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Row(
+          children: [
+            NetworkAvatar(
+              radius: 25,
+              imageUrl: tech.avatarUrl,
+              backgroundColor: AppColors.primaryDark.withValues(alpha: 0.3),
+              iconColor: Colors.white54,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    tech.name,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      fontFamily: 'Cairo',
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Text(
+                        specLabel,
+                        style: const TextStyle(
+                          color: Colors.white60,
+                          fontSize: 12,
+                          fontFamily: 'Cairo',
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.star_rounded,
+                          color: Color(0xFFFFA000), size: 13),
+                      const SizedBox(width: 2),
+                      Text(
+                        tech.rating?.toStringAsFixed(1) ?? '-',
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                          fontFamily: 'Cairo',
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '(${tech.completedJobs ?? 0})',
+                        style: const TextStyle(
+                          color: Colors.white38,
+                          fontSize: 11,
+                          fontFamily: 'Cairo',
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: rank == 1
+                    ? AppColors.accent.withValues(alpha: 0.25)
+                    : Colors.white.withValues(alpha: 0.08),
+                shape: BoxShape.circle,
+              ),
+              child: Center(
+                child: Text(
+                  '$rank',
+                  style: TextStyle(
+                    color: rank == 1 ? AppColors.accentLight : Colors.white70,
+                    fontSize: 13,
                     fontWeight: FontWeight.w700,
                     fontFamily: 'Cairo',
                   ),
                 ),
-                Row(
-                  children: [
-                    Text(
-                      specLabel,
-                      style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 12,
-                        fontFamily: 'Cairo',
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    const Icon(Icons.star_rounded,
-                        color: Color(0xFFFFA000), size: 13),
-                    const SizedBox(width: 2),
-                    Text(
-                      tech.rating?.toStringAsFixed(1) ?? '-',
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 12,
-                        fontFamily: 'Cairo',
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          // Rank badge
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.07),
-              shape: BoxShape.circle,
-            ),
-            child: Center(
-              child: Text(
-                '$rank',
-                style: const TextStyle(
-                  color: Colors.white60,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  fontFamily: 'Cairo',
-                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -933,6 +1652,10 @@ class _TechnicianRow extends StatelessWidget {
       'painting': ('دهانات', 'Painting'),
       'ac_repair': ('تكييف', 'AC Repair'),
       'cleaning': ('تنظيف', 'Cleaning'),
+      'appliances': ('صيانة أجهزة', 'Appliances'),
+      'aluminum': ('ألوميتال', 'Aluminum'),
+      'masonry': ('محارة وسيراميك', 'Masonry'),
+      'general_repair': ('إصلاح عام', 'General Repair'),
     };
     final entry = map[specialty];
     if (entry == null) return specialty;

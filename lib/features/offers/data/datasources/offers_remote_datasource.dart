@@ -1,6 +1,8 @@
 import 'package:dartz/dartz.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import '../../../../core/errors/failures.dart';
+import '../../../../shared/data/mock_data.dart';
+import '../../../requests/domain/entities/request_entity.dart';
 import '../../domain/entities/offer_entity.dart';
 import '../../domain/repositories/offers_repository.dart';
 
@@ -9,6 +11,69 @@ abstract class OffersRemoteDataSource {
   Future<List<OfferEntity>> getOffers(GetOffersParams params);
   Future<OfferEntity> submitOffer(SubmitOfferParams params);
   Future<OfferEntity> acceptOffer(String offerId);
+}
+
+class OffersMockDataSource implements OffersRemoteDataSource {
+  @override
+  Future<List<OfferEntity>> getOffers(GetOffersParams params) async {
+    await Future.delayed(const Duration(milliseconds: 250));
+    return MockData.getOffersForRequest(params.requestId);
+  }
+
+  @override
+  Future<OfferEntity> submitOffer(SubmitOfferParams params) async {
+    await Future.delayed(const Duration(milliseconds: 300));
+    final offer = OfferEntity(
+      id: 'offer_${DateTime.now().millisecondsSinceEpoch}',
+      requestId: params.requestId,
+      technicianId: params.technicianId,
+      technicianName: params.technicianName,
+      technicianAvatarUrl: params.technicianAvatarUrl,
+      technicianRating: params.technicianRating,
+      technicianCompletedJobs: params.technicianCompletedJobs,
+      technicianSpecialty: params.technicianSpecialty,
+      price: params.price,
+      estimatedDuration: params.estimatedDuration,
+      note: params.note,
+      isAccepted: false,
+      createdAt: DateTime.now(),
+    );
+    MockData.offers.add(offer);
+    final reqIdx =
+        MockData.requests.indexWhere((r) => r.id == params.requestId);
+    if (reqIdx != -1) {
+      final req = MockData.requests[reqIdx];
+      MockData.requests[reqIdx] =
+          req.copyWith(offersCount: req.offersCount + 1);
+    }
+    return offer;
+  }
+
+  @override
+  Future<OfferEntity> acceptOffer(String offerId) async {
+    await Future.delayed(const Duration(milliseconds: 300));
+    final idx = MockData.offers.indexWhere((o) => o.id == offerId);
+    if (idx == -1) throw Exception('Offer not found');
+    final acceptedOffer = MockData.offers[idx].copyWith(isAccepted: true);
+
+    for (var i = 0; i < MockData.offers.length; i++) {
+      if (MockData.offers[i].requestId == acceptedOffer.requestId) {
+        MockData.offers[i] = MockData.offers[i]
+            .copyWith(isAccepted: MockData.offers[i].id == offerId);
+      }
+    }
+
+    final reqIdx = MockData.requests
+        .indexWhere((r) => r.id == acceptedOffer.requestId);
+    if (reqIdx != -1) {
+      MockData.requests[reqIdx] = MockData.requests[reqIdx].copyWith(
+        status: RequestStatus.inProgress,
+        assignedTechnicianId: acceptedOffer.technicianId,
+        assignedTechnicianName: acceptedOffer.technicianName,
+      );
+    }
+    return acceptedOffer;
+  }
 }
 
 class OffersFirestoreDataSource implements OffersRemoteDataSource {

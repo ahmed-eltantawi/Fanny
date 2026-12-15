@@ -17,7 +17,12 @@ import 'firebase_options.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  try {
+    await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform);
+  } catch (_) {
+    // Fallback gracefully in offline/mock environments
+  }
 
   if (!kIsWeb) {
     await SystemChrome.setPreferredOrientations([
@@ -32,9 +37,6 @@ void main() async {
   ));
 
   await initDependencies();
-  await sl<FirestoreAppDataService>().seedInitialData();
-  await sl<FirestoreAppDataService>()
-      .seedFakeRequestsForEmail('ahmedeltantawi73@gmail.com');
   await sl<AuthCubit>().init();
 
   // Restore saved locale
